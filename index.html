@@ -1,0 +1,838 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style></head><body>
+<title>拾字 OCR</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&display=swap">
+<style>
+/* Layout: a workbench — scanner bed holding the source image on the left, a ruled proof sheet with the recognised text on the right, thumbnail tray above; one column on phones */
+:root{
+  --paper:#EDF1F4;
+  --surface:#FFFFFF;
+  --bed:#DFE6EC;
+  --grid:rgba(29,78,216,.07);
+  --ink:#14202B;
+  --muted:#5A6A79;
+  --line:#CDD6DE;
+  --rule:#E7EDF2;
+  --accent:#1D4ED8;
+  --accent-ink:#FFFFFF;
+  --nonphoto:#A6DCEC;
+  --scan:rgba(64,170,210,.36);
+  --shadow:rgba(16,28,40,.16);
+  --ok:#1B7A4B;
+  --warn:#A14E14;
+  --err:#B3261E;
+  --f-display:"Noto Serif TC","Songti TC","PMingLiU",serif;
+  --f-body:"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --paper:#0D1318; --surface:#141C23; --bed:#19232C; --grid:rgba(134,168,255,.07);
+    --ink:#E3EAF0; --muted:#90A1B0; --line:#293642; --rule:#1C2730;
+    --accent:#86A8FF; --accent-ink:#0A1220; --nonphoto:#2C6A80; --scan:rgba(110,200,235,.28);
+    --shadow:rgba(0,0,0,.5); --ok:#5BC08B; --warn:#E59A5B; --err:#FF8A80;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#0D1318; --surface:#141C23; --bed:#19232C; --grid:rgba(134,168,255,.07);
+  --ink:#E3EAF0; --muted:#90A1B0; --line:#293642; --rule:#1C2730;
+  --accent:#86A8FF; --accent-ink:#0A1220; --nonphoto:#2C6A80; --scan:rgba(110,200,235,.28);
+  --shadow:rgba(0,0,0,.5); --ok:#5BC08B; --warn:#E59A5B; --err:#FF8A80;
+  color-scheme:dark;
+}
+
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+button,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;padding:0;margin:-1px}
+
+.wrap{max-width:1240px;margin:0 auto;display:grid;gap:18px;
+  padding-block:22px 40px;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px))}
+
+/* header */
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:18px 32px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:flex-end;gap:16px;min-width:0}
+.mark{margin:0;font-family:var(--f-display);font-weight:900;font-size:46px;line-height:1;letter-spacing:.06em;
+  padding:0 .06em;background:linear-gradient(transparent 60%, var(--nonphoto) 60%, var(--nonphoto) 88%, transparent 88%)}
+.tag{margin:0;display:grid;gap:2px;min-width:0}
+.tag strong{font-size:16px;font-weight:700;letter-spacing:.04em}
+.tag span{font-size:13px;color:var(--muted)}
+
+.opts{display:grid;grid-template-columns:repeat(4, auto);gap:10px 12px;margin:0}
+.field{display:grid;gap:4px;min-width:0}
+.field label{font-size:12px;color:var(--muted);letter-spacing:.08em}
+.select{position:relative}
+.select::after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:translateY(-70%) rotate(45deg);pointer-events:none}
+select{appearance:none;-webkit-appearance:none;width:100%;font-size:14px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 32px 7px 10px;cursor:pointer}
+select:hover{border-color:var(--muted)}
+
+.avail{margin:0;padding:12px 16px;border:1px solid var(--line);border-radius:6px;background:var(--bed);font-size:14px}
+
+/* tray */
+.tray-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+.tray-strip{display:flex;align-items:center;gap:10px;flex:1 1 320px;min-width:0}
+.tray{display:flex;gap:10px;overflow-x:auto;padding:4px 2px;min-width:0}
+.thumb{position:relative;flex:0 0 auto}
+.thumb .pick{display:block;width:68px;height:68px;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--surface);overflow:hidden;cursor:pointer}
+.thumb .pick img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb .pick[aria-current="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.thumb .st{position:absolute;left:6px;bottom:6px;width:10px;height:10px;border-radius:50%;border:2px solid var(--surface);background:var(--muted)}
+.st.done{background:var(--ok)} .st.error{background:var(--err)} .st.stopped{background:var(--warn)}
+.st.example{background:var(--nonphoto)} .st.working{background:var(--accent);animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{from{opacity:.35}to{opacity:1}}
+.thumb .x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:14px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+.thumb .x:hover{color:var(--err);border-color:var(--err)}
+.add{flex:0 0 auto;width:68px;height:68px;border:1.5px dashed var(--muted);border-radius:6px;display:grid;place-content:center;justify-items:center;gap:0;color:var(--muted);cursor:pointer;font-size:12px;text-align:center;line-height:1.3}
+.add b{font-size:22px;font-weight:400;line-height:1}
+.add:hover{color:var(--accent);border-color:var(--accent)}
+.tray-actions{display:flex;flex-wrap:wrap;gap:8px}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:8px 14px;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn:hover:not(:disabled){border-color:var(--muted)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover:not(:disabled){filter:brightness(1.08)}
+.btn.danger{color:var(--err);border-color:var(--err)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* bench */
+.bench{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:16px;align-items:stretch}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+
+.bed{position:relative;flex:1;min-height:380px;display:grid;place-items:center;padding:32px 28px;
+  background-color:var(--bed);
+  background-image:linear-gradient(var(--grid) 1px, transparent 1px),linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size:24px 24px}
+.sheet{position:relative;margin:0;max-width:100%;line-height:0}
+.sheet img{display:block;max-width:100%;max-height:min(60vh, 620px);width:auto;height:auto;border-radius:2px;box-shadow:0 1px 2px var(--shadow),0 10px 28px var(--shadow)}
+.crop{position:absolute;width:14px;height:14px;border:0 solid var(--accent);opacity:.75;pointer-events:none}
+.crop.tl{top:-9px;left:-9px;border-top-width:1.5px;border-left-width:1.5px}
+.crop.tr{top:-9px;right:-9px;border-top-width:1.5px;border-right-width:1.5px}
+.crop.bl{bottom:-9px;left:-9px;border-bottom-width:1.5px;border-left-width:1.5px}
+.crop.br{bottom:-9px;right:-9px;border-bottom-width:1.5px;border-right-width:1.5px}
+.scan{position:absolute;inset:0;overflow:hidden;pointer-events:none;border-radius:2px}
+.scan i{position:absolute;left:0;right:0;height:20%;top:-20%;background:linear-gradient(to bottom, transparent, var(--scan));border-bottom:2px solid var(--accent);animation:sweep 2.4s cubic-bezier(.5,0,.5,1) infinite}
+@keyframes sweep{from{top:-20%}to{top:100%}}
+
+.empty{display:grid;justify-items:center;gap:6px;text-align:center;color:var(--muted);max-width:30ch}
+.empty .big{font-size:18px;font-weight:700;color:var(--ink);margin:0}
+.empty p{margin:0}
+.link{color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+kbd{font-family:var(--f-mono);font-size:12px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--surface);color:var(--ink)}
+
+.foot-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:12px 16px;border-top:1px solid var(--line)}
+.meta{font-family:var(--f-mono);font-size:12.5px;color:var(--muted);min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+
+/* proof sheet */
+.proof-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px}
+.proof-head h2{margin:0;font-size:15px;font-weight:700;letter-spacing:.06em}
+.chip{font-size:12px;font-weight:500;padding:2px 10px;border-radius:999px;border:1px solid currentColor;color:var(--muted);white-space:nowrap}
+.chip.example,.chip.working,.chip.queued{color:var(--accent)}
+.chip.done{color:var(--ok)} .chip.error{color:var(--err)} .chip.stopped{color:var(--warn)}
+#out{flex:1;width:100%;min-height:400px;resize:vertical;border:0;border-top:1px solid var(--line);outline:none;
+  font-family:var(--f-body);font-size:16px;line-height:30px;padding:9px 18px;
+  background-color:var(--surface);
+  background-image:linear-gradient(to bottom, transparent 29px, var(--rule) 29px);
+  background-size:100% 30px;background-position:0 9px;background-attachment:local;tab-size:4}
+#out:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
+#out::placeholder{color:var(--muted)}
+.note{margin:0;padding:0 16px 14px;font-size:13px;color:var(--muted)}
+.note:empty{display:none}
+.note.err{color:var(--err)} .note.warn{color:var(--warn)}
+
+.foot{display:grid;gap:4px;font-size:13px;color:var(--muted);padding-top:6px}
+.foot p{margin:0;max-width:72ch}
+
+.drop{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb, var(--paper) 82%, transparent);
+  padding:max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px))}
+.drop div{width:100%;height:100%;border:2px dashed var(--accent);border-radius:12px;display:grid;place-items:center;font-size:20px;font-weight:700;color:var(--accent);pointer-events:none}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom, 0px));z-index:30;background:var(--ink);color:var(--paper);padding:9px 16px;border-radius:6px;font-size:14px;max-width:calc(100% - 32px);text-align:center}
+
+@media (max-width: 900px){
+  .bench{grid-template-columns:minmax(0,1fr)}
+  .opts{grid-template-columns:repeat(2, minmax(0,1fr));width:100%}
+  #out{min-height:300px}
+  .bed{min-height:280px;padding:26px 20px}
+  .sheet img{max-height:46vh}
+}
+@media (max-width: 480px){
+  .mark{font-size:38px}
+}
+@media (prefers-reduced-motion: reduce){
+  .scan i{animation:none;top:0;height:100%;border:0;background:var(--scan)}
+  .st.working{animation:none}
+}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <h1 class="mark">拾字</h1>
+      <p class="tag"><strong>圖片轉文字</strong><span>照片、截圖、掃描檔，交給 Claude 逐字辨識</span></p>
+    </div>
+    <form class="opts" id="opts" onsubmit="return false">
+      <div class="field">
+        <label for="mode">輸出內容</label>
+        <div class="select"><select id="mode">
+          <option value="verbatim">原文照錄</option>
+          <option value="trad">簡體轉繁體</option>
+          <option value="zh">翻譯成繁體中文</option>
+          <option value="en">翻譯成英文</option>
+        </select></div>
+      </div>
+      <div class="field">
+        <label for="lines">斷行</label>
+        <div class="select"><select id="lines">
+          <option value="keep">依原圖斷行</option>
+          <option value="para">合併成段落</option>
+        </select></div>
+      </div>
+      <div class="field">
+        <label for="format">格式</label>
+        <div class="select"><select id="format">
+          <option value="plain">純文字</option>
+          <option value="md">Markdown（標題、表格）</option>
+        </select></div>
+      </div>
+      <div class="field">
+        <label for="tier">辨識模式</label>
+        <div class="select"><select id="tier">
+          <option value="default">標準</option>
+          <option value="quick">快速</option>
+          <option value="complex">最仔細（較慢）</option>
+        </select></div>
+      </div>
+    </form>
+  </header>
+
+  <p class="avail" id="avail" role="status" hidden></p>
+
+  <section class="tray-row" aria-label="圖片清單">
+    <div class="tray-strip">
+      <div class="tray" id="tray"></div>
+      <label class="add" for="file" title="加入圖片"><b aria-hidden="true">＋</b>加入圖片</label>
+      <input class="vh" id="file" type="file" accept="image/*" multiple>
+    </div>
+    <div class="tray-actions">
+      <button type="button" class="btn" id="runAll" hidden>全部辨識</button>
+      <button type="button" class="btn" id="copyAll" hidden>複製全部結果</button>
+      <button type="button" class="btn" id="dlAll" hidden>下載全部結果</button>
+    </div>
+  </section>
+
+  <main class="bench">
+    <section class="panel" aria-label="原圖">
+      <div class="bed">
+        <figure class="sheet" id="sheet" hidden>
+          <img id="stageImg" alt="">
+          <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+          <div class="scan" id="scan" hidden><i></i></div>
+        </figure>
+        <div class="empty" id="empty" hidden>
+          <p class="big">把圖片拖到這裡</p>
+          <p>或按 <kbd id="kbdMod">Ctrl</kbd> + <kbd>V</kbd> 貼上截圖，也可以<label for="file" class="link">選擇檔案</label></p>
+        </div>
+      </div>
+      <div class="foot-bar">
+        <div class="meta" id="meta">尚未加入圖片</div>
+        <div class="actions">
+          <button type="button" class="btn danger" id="stopBtn" hidden>停止</button>
+          <button type="button" class="btn primary" id="runBtn">辨識這張</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="辨識結果">
+      <div class="proof-head">
+        <h2>辨識結果</h2>
+        <span class="chip" id="chip">—</span>
+      </div>
+      <textarea id="out" spellcheck="false" aria-label="辨識出的文字"></textarea>
+      <div class="foot-bar">
+        <div class="meta" id="count">0 字</div>
+        <div class="actions">
+          <button type="button" class="btn" id="copyBtn">複製</button>
+          <button type="button" class="btn" id="dlBtn" hidden>下載 .txt</button>
+        </div>
+      </div>
+      <p class="note" id="note"></p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>支援 JPG、PNG、WebP、GIF。大圖與長截圖會自動切成數塊，以較高解析度分段辨識後再合併。看不清楚的字會以 □ 標示。</p>
+    <p>辨識會使用你自己的 Claude 額度。圖片只會送給 Claude 辨識，不會保存在這個頁面上。</p>
+  </footer>
+</div>
+
+<div class="drop" id="drop" hidden><div>放開即可加入圖片</div></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(() => {
+'use strict';
+const $ = (s) => document.querySelector(s);
+const els = {
+  tray: $('#tray'), file: $('#file'), img: $('#stageImg'), sheet: $('#sheet'), scan: $('#scan'), empty: $('#empty'),
+  meta: $('#meta'), run: $('#runBtn'), stop: $('#stopBtn'), runAll: $('#runAll'), copyAll: $('#copyAll'), dlAll: $('#dlAll'),
+  chip: $('#chip'), out: $('#out'), count: $('#count'), copy: $('#copyBtn'), dl: $('#dlBtn'), note: $('#note'),
+  avail: $('#avail'), drop: $('#drop'), toast: $('#toast'),
+  mode: $('#mode'), lines: $('#lines'), format: $('#format'), tier: $('#tier'), opts: $('#opts'),
+};
+
+const STATUS = { example: '範例', idle: '待辨識', queued: '排隊中', working: '辨識中', done: '完成', error: '失敗', stopped: '已停止' };
+const state = { items: [], selId: null, queue: [], running: null, pumping: false, avail: 'pending', sample: null, limits: null, downloads: null };
+let seq = 0, pasteN = 0;
+
+if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '')) $('#kbdMod').textContent = '⌘';
+
+/* ---------- options (remembered per viewer) ---------- */
+const OPT_KEY = 'shizi-ocr-options';
+const OPT_FIELDS = ['mode', 'lines', 'format', 'tier'];
+try {
+  const saved = JSON.parse(localStorage.getItem(OPT_KEY) || 'null');
+  if (saved) for (const k of OPT_FIELDS) if (saved[k] && [...els[k].options].some(o => o.value === saved[k])) els[k].value = saved[k];
+} catch (_) {}
+els.opts.addEventListener('change', () => {
+  try { localStorage.setItem(OPT_KEY, JSON.stringify(readOpts())); } catch (_) {}
+});
+function readOpts() { const o = {}; for (const k of OPT_FIELDS) o[k] = els[k].value; return o; }
+
+/* ---------- runtime ---------- */
+const NO_RUNTIME = '辨識功能需要登入 claude.ai 並在其中開啟這個頁面才能使用。目前只能瀏覽範例。';
+const rt = window.claude && typeof window.claude.use === 'function' ? window.claude : null;
+if (rt) rt.use('downloads').then((d) => { state.downloads = d; paint(); }).catch(() => {});
+const ready = (async () => {
+  await null; // let the rest of the script set up before painting
+  if (!rt) { setAvail(NO_RUNTIME); return false; }
+  const s = await rt.use('sample').catch(() => null);
+  if (!s) { setAvail(NO_RUNTIME); return false; }
+  let lim = null;
+  try { lim = await s.limits(); } catch (_) {}
+  if (!lim || !lim.images) { setAvail('目前的檢視環境無法把圖片傳給 Claude。請在 claude.ai 網頁或 Claude App 中開啟這個頁面。'); return false; }
+  state.sample = s; state.limits = lim; state.avail = 'on';
+  if (Array.isArray(lim.modelTiers)) {
+    for (const o of els.tier.options) o.disabled = !lim.modelTiers.includes(o.value);
+    if (els.tier.selectedOptions[0] && els.tier.selectedOptions[0].disabled) els.tier.value = 'default';
+  }
+  paint();
+  return true;
+})();
+function setAvail(msg) {
+  state.avail = 'off';
+  els.avail.textContent = msg;
+  els.avail.hidden = false;
+  for (const q of state.queue) { const it = byId(q.id); if (it && it.status === 'queued') it.status = it.prev || 'idle'; }
+  state.queue.length = 0;
+  paint();
+}
+
+/* ---------- image planning: keep small text sharp ---------- */
+// Claude sees each image at about 1.2 megapixels, so large pages and long screenshots are cut into overlapping horizontal slices.
+const SINGLE_MAX = 1.25e6, TILE_PX = 1.15e6, MAX_W = 1600;
+function layout(w, h) {
+  if (w * h <= SINGLE_MAX) return { n: 1, scale: 1 };
+  const W = Math.min(w, MAX_W), s = W / w, H = Math.round(h * s);
+  if (W * H <= SINGLE_MAX) return { n: 1, scale: s };
+  const tileH = Math.floor(TILE_PX / W), overlap = Math.round(tileH * 0.14), step = tileH - overlap;
+  return { n: Math.ceil((H - overlap) / step), scale: s, W, H, tileH, overlap, step };
+}
+function toBlob(bmp, sx, sy, sw, sh, dw, dh, type) {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(dw)); c.height = Math.max(1, Math.round(dh));
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode'))), type, 0.92));
+}
+async function planImages(item, lim) {
+  const L = layout(item.w, item.h);
+  const typeOk = lim.mediaTypes.includes(item.blob.type);
+  if (L.n === 1 && L.scale === 1 && typeOk && item.blob.size <= lim.maxInputBytes) {
+    return { n: 1, overlap: 0, batches: [{ images: [item.blob], from: 1, to: 1, overview: false }] };
+  }
+  const bmp = await createImageBitmap(item.blob);
+  try {
+    const type = item.blob.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+    if (L.n === 1) {
+      const b = await toBlob(bmp, 0, 0, item.w, item.h, item.w * L.scale, item.h * L.scale, type);
+      return { n: 1, overlap: 0, batches: [{ images: [b], from: 1, to: 1, overview: false }] };
+    }
+    const s = L.scale, slices = [];
+    for (let i = 0; i < L.n; i++) {
+      const y = Math.max(0, Math.min(i * L.step, L.H - L.tileH));
+      slices.push(await toBlob(bmp, 0, y / s, item.w, L.tileH / s, L.W, L.tileH, type));
+    }
+    const ratio = item.h / item.w;
+    const useOverview = lim.maxCount >= 3 && ratio <= 3 && ratio >= 1 / 3;
+    let overview = null;
+    if (useOverview) {
+      const k = Math.min(1, Math.sqrt(0.8e6 / (item.w * item.h)));
+      overview = await toBlob(bmp, 0, 0, item.w, item.h, item.w * k, item.h * k, 'image/jpeg');
+    }
+    const per = Math.max(1, Math.min(5, lim.maxCount - (overview ? 1 : 0)));
+    const batches = [];
+    for (let i = 0; i < slices.length; i += per) {
+      const chunk = slices.slice(i, i + per);
+      batches.push({ images: overview ? [overview, ...chunk] : chunk, from: i + 1, to: i + chunk.length, overview: !!overview });
+    }
+    return { n: L.n, overlap: L.overlap, batches };
+  } finally { if (bmp.close) bmp.close(); }
+}
+
+/* ---------- prompt ---------- */
+const RULE_LINES = {
+  keep: '- Keep the line breaks exactly where they are in the image.',
+  para: '- Merge lines that belong to the same paragraph into one line: join Chinese or Japanese lines without adding spaces; join English lines with one space and rejoin words split by an end-of-line hyphen. Separate paragraphs with one blank line. Keep list items and table rows on their own lines.',
+};
+const RULE_FORMAT = {
+  plain: '- Plain text without Markdown symbols. For a table, put each row on its own line with the cells separated by a single tab character.',
+  md: '- Format as Markdown: # headings for titles, - for bullet lists, Markdown tables for tabular data, **bold** only where the image shows emphasis.',
+};
+const RULE_MODE = {
+  verbatim: '- Keep the original language and characters exactly as written: do not translate, do not convert between Simplified and Traditional Chinese, do not correct spelling or grammar.',
+  trad: '- Convert any Simplified Chinese characters to their Traditional Chinese forms as used in Taiwan. Change nothing else; leave text in other languages as it is.',
+  zh: '- After reading the text, translate all of it into Traditional Chinese as used in Taiwan, keeping the same structure (line breaks, lists, tables). Output only the translation. Text that is already Traditional Chinese stays as it is.',
+  en: '- After reading the text, translate all of it into natural English, keeping the same structure (line breaks, lists, tables). Output only the translation.',
+};
+function buildPrompt(o, ctx) {
+  const L = [];
+  if (ctx.n === 1) {
+    L.push('You are a meticulous OCR engine. Transcribe all of the text in the attached image.');
+  } else {
+    L.push(`You are a meticulous OCR engine. The attached images come from ONE large source image that was cut into ${ctx.n} horizontal slices, numbered 1 to ${ctx.n} from top to bottom, so that small text stays sharp.`);
+    if (ctx.overview) L.push('The first attached image is a low-resolution overview of the whole source image. Use it only to understand the layout and reading order; do not transcribe from it.');
+    L.push(`The ${ctx.overview ? 'other' : ''} attached images are slices ${ctx.from} to ${ctx.to}, in order.`);
+    L.push(`Neighbouring slices overlap by about ${ctx.overlap} pixels, so a line near a slice edge can appear in two slices. Write each line only once.`);
+    if (ctx.parts > 1) L.push(`This request covers only slices ${ctx.from} to ${ctx.to}; transcribe only the text inside those slices.`);
+    if (ctx.prevTail) L.push('', 'The result for the slices above ended with the lines below. Do not repeat them; continue right after them.', '"""', ctx.prevTail, '"""', '');
+    L.push('Join everything into one continuous result.');
+  }
+  L.push('', 'Rules:');
+  L.push('- Output only the resulting text: no introduction, no comments, no code fences.');
+  L.push('- Include every readable piece of text: headings, body, small print, labels, numbers, dates and handwriting.');
+  L.push('- Follow the natural reading order of the layout. For vertical Chinese or Japanese text, read each column from top to bottom and the columns from right to left.');
+  L.push('- Write □ for each character you cannot make out. Never guess or invent text.');
+  L.push(RULE_LINES[o.lines] || RULE_LINES.keep);
+  L.push(RULE_FORMAT[o.format] || RULE_FORMAT.plain);
+  L.push(RULE_MODE[o.mode] || RULE_MODE.verbatim);
+  L.push('- If the image contains no readable text at all, output exactly: [NO_TEXT]');
+  return L.join('\n');
+}
+function clean(t) {
+  let s = String(t || '');
+  s = s.replace(/^\s*```[^\n]*\n/, '').replace(/\n?```\s*$/, '');
+  s = s.replace(/^\s*\n/, '').replace(/\s+$/, '');
+  const head = s.trim();
+  return head && '[NO_TEXT]'.startsWith(head) ? '' : s;
+}
+const join = (a, b) => (a && b ? a + '\n' + b : a || b);
+const tail = (t) => t.split('\n').filter((l) => l.trim()).slice(-3).map((l) => l.slice(0, 200)).join('\n');
+
+/* ---------- errors ---------- */
+const PERMANENT = new Set(['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed', 'images_unavailable']);
+const HALT = new Set(['rate_limited', 'session_expired']);
+function copyFor(e) {
+  switch (e && e.code) {
+    case 'not_granted': return '你沒有允許這個頁面使用 Claude，所以無法辨識。重新整理頁面後可以再選一次。';
+    case 'sampling_disabled': case 'not_declared': case 'capability_disabled': case 'capability_removed':
+      return '這個帳號目前無法在頁面中使用 Claude。';
+    case 'images_unavailable': return '目前的檢視環境無法把圖片傳給 Claude。請在 claude.ai 網頁或 Claude App 中開啟這個頁面。';
+    case 'rate_limited': return e.reason === 'usage_limit' ? '已達到你的 Claude 使用額度上限，請等額度恢復後再試。' : '短時間內送出太多次了，請稍等一下再按「重新辨識」。';
+    case 'session_expired': return '登入已過期。請重新登入 claude.ai 後再試。';
+    case 'image_rejected': return 'Claude 無法接收這張圖片（格式不支援、檔案損毀或太大）。請轉成 JPG 或 PNG 再試。';
+    case 'refused': return 'Claude 沒有處理這張圖片的內容。';
+    case 'empty_completion': return '沒有得到任何結果。請換一張更清楚的圖片再試。';
+    case 'prompt_too_large': case 'invalid_request': case 'transform_error': case 'queue_overflow':
+      return '送出的請求有問題，請重新整理頁面後再試。';
+    default: return '連線中斷了，已保留目前讀到的部分。請按「重新辨識」再試一次。';
+  }
+}
+
+/* ---------- queue ---------- */
+const byId = (id) => state.items.find((i) => i.id === id) || null;
+function enqueue(items, fresh) {
+  if (state.avail === 'off') return;
+  for (const it of items) {
+    if (it.unreadable || it.status === 'working' || it.status === 'queued') continue;
+    it.prev = it.status; it.status = 'queued';
+    state.queue.push({ id: it.id, fresh: !!fresh });
+  }
+  paint(); pump();
+}
+async function pump() {
+  if (state.pumping) return;
+  state.pumping = true;
+  try {
+    while (state.queue.length) {
+      const q = state.queue.shift();
+      const it = byId(q.id);
+      if (it && it.status === 'queued') await runItem(it, q.fresh);
+    }
+  } finally { state.pumping = false; paint(); }
+}
+function stopAll() {
+  for (const q of state.queue) { const it = byId(q.id); if (it && it.status === 'queued') it.status = it.prev || 'idle'; }
+  state.queue.length = 0;
+  if (state.running) state.running.ctl.abort();
+  paint();
+}
+
+async function runItem(item, fresh) {
+  const ok = await ready;
+  if (!ok || item.status !== 'queued' || !byId(item.id)) { if (item.status === 'queued') item.status = item.prev || 'idle'; paint(); return; }
+  const o = readOpts();
+  const ctl = new AbortController();
+  state.running = { id: item.id, ctl };
+  Object.assign(item, { status: 'working', text: '', live: '', error: '', truncated: false, started: false, part: '', opts: o });
+  paint();
+  let plan;
+  try { plan = await planImages(item, state.limits.images); }
+  catch (_) {
+    Object.assign(item, { status: 'error', error: '無法讀取這張圖片。請改用 JPG 或 PNG 檔。' });
+    state.running = null; paint(); return;
+  }
+  item.n = plan.n;
+  const sample = state.sample;
+  let acc = '';
+  try {
+    for (let i = 0; i < plan.batches.length; i++) {
+      if (ctl.signal.aborted) throw { code: 'cancelled' };
+      const b = plan.batches[i];
+      item.part = plan.batches.length > 1 ? `${i + 1}/${plan.batches.length}` : '';
+      const prompt = buildPrompt(o, { n: plan.n, from: b.from, to: b.to, overview: b.overview, overlap: plan.overlap, parts: plan.batches.length, prevTail: i ? tail(acc) : '' });
+      const opts = {
+        images: b.images, signal: ctl.signal, modelTier: o.tier,
+        onText: ({ text }) => { item.started = true; item.live = join(acc, clean(text)); if (item.id === state.selId) paintProof(); },
+      };
+      if (fresh) opts.cache = false;
+      const res = await sample(prompt, opts);
+      acc = join(acc, clean(res.text));
+      if (res.truncated) item.truncated = true;
+      item.live = acc;
+    }
+    item.text = acc;
+    item.status = 'done';
+  } catch (e) {
+    const code = e && e.code;
+    item.text = code === 'refused' ? acc : join(acc, e && e.text ? clean(e.text) : '');
+    if (code === 'cancelled') item.status = 'stopped';
+    else {
+      item.status = 'error';
+      item.error = copyFor(e);
+      if (PERMANENT.has(code)) setAvail(copyFor(e));
+      else if (HALT.has(code)) stopAll();
+    }
+  } finally {
+    item.live = ''; item.part = '';
+    if (state.running && state.running.id === item.id) state.running = null;
+    paint();
+  }
+}
+
+/* ---------- items ---------- */
+function newItem(blob, name) {
+  return { id: ++seq, blob, name, url: URL.createObjectURL(blob), status: 'idle', text: '', w: 0, h: 0 };
+}
+async function measure(it) {
+  try {
+    const b = await createImageBitmap(it.blob);
+    it.w = b.width; it.h = b.height; if (b.close) b.close();
+  } catch (_) {
+    it.unreadable = true; it.status = 'error';
+    it.error = '這個瀏覽器讀不了這種圖片格式（例如 iPhone 的 HEIC）。請先轉成 JPG 或 PNG 再加入。';
+  }
+}
+async function addFiles(list, how) {
+  const files = [...(list || [])].filter((f) => f && ((f.type || '').startsWith('image/') || /\.(heic|heif|avif|bmp|tiff?)$/i.test(f.name || '')));
+  if (!files.length) { toast('只能加入圖片檔'); return; }
+  const ex = state.items.find((i) => i.sample && i.status === 'example');
+  if (ex) removeItem(ex.id);
+  const added = files.map((f) => {
+    let name = f.name || '';
+    if (how === 'paste' || !name || /^image\.(png|jpe?g|gif|webp)$/i.test(name)) {
+      const ext = ((f.type || 'image/png').split('/')[1] || 'png').replace('jpeg', 'jpg');
+      name = `貼上的圖片 ${++pasteN}.${ext}`;
+    }
+    const it = newItem(f, name);
+    state.items.push(it);
+    return it;
+  });
+  state.selId = added[0].id;
+  paint();
+  await Promise.all(added.map(measure));
+  paint();
+  enqueue(added.filter((i) => !i.unreadable), false);
+}
+function removeItem(id) {
+  const idx = state.items.findIndex((i) => i.id === id);
+  if (idx < 0) return;
+  const it = state.items[idx];
+  if (state.running && state.running.id === id) state.running.ctl.abort();
+  state.queue = state.queue.filter((q) => q.id !== id);
+  state.items.splice(idx, 1);
+  setTimeout(() => URL.revokeObjectURL(it.url), 1000);
+  if (state.selId === id) { const n = state.items[idx] || state.items[idx - 1]; state.selId = n ? n.id : null; }
+  paint();
+}
+
+/* ---------- sample image (a building notice, drawn on canvas) ---------- */
+const SAMPLE_TEXT = [
+  '大安華廈　社區公告',
+  '【停水通知】',
+  '因自來水管線汰換工程，本社區將暫停供水，',
+  '時間與範圍如下：',
+  '停水時間：12月3日（星期四）09:00–16:00',
+  '影響範圍：A棟、B棟全體住戶',
+  '請各住戶提前儲水備用，工程期間電梯照常運作。',
+  '如有疑問，請洽管理室（分機 101）。',
+  '管理委員會　敬啟',
+  '115年11月25日',
+].join('\n');
+function drawSample() {
+  const W = 1040, H = 1000, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#7d8790'); bg.addColorStop(1, '#545d66');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.save();
+  g.translate(W / 2 + 6, H / 2 + 4); g.rotate(-1.3 * Math.PI / 180);
+  const pw = 800, ph = 860, x0 = -pw / 2, y0 = -ph / 2;
+  g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 28; g.shadowOffsetY = 10;
+  g.fillStyle = '#fbfaf5'; g.fillRect(x0, y0, pw, ph);
+  g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0;
+  g.fillStyle = 'rgba(232,224,196,.8)';
+  for (const [tx, r] of [[x0 + 44, -0.6], [x0 + pw - 44, 0.6]]) { g.save(); g.translate(tx, y0 + 8); g.rotate(r); g.fillRect(-56, -15, 112, 30); g.restore(); }
+  const F = '"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC","Noto Sans CJK TC",sans-serif';
+  g.textBaseline = 'alphabetic';
+  g.textAlign = 'center'; g.fillStyle = '#1c1c1e'; g.font = `700 44px ${F}`;
+  g.fillText('大安華廈　社區公告', 0, y0 + 130);
+  g.fillStyle = '#b3261e'; g.font = `700 36px ${F}`;
+  g.fillText('【停水通知】', 0, y0 + 200);
+  g.strokeStyle = '#d2cdc2'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x0 + 70, y0 + 238); g.lineTo(x0 + pw - 70, y0 + 238); g.stroke();
+  g.textAlign = 'left'; g.fillStyle = '#26262a'; g.font = `400 27px ${F}`;
+  let y = y0 + 300;
+  const body = [
+    ['因自來水管線汰換工程，本社區將暫停供水，', 0], ['時間與範圍如下：', 48],
+    ['停水時間：12月3日（星期四）09:00–16:00', 68], ['影響範圍：A棟、B棟全體住戶', 48],
+    ['請各住戶提前儲水備用，工程期間電梯照常運作。', 68], ['如有疑問，請洽管理室（分機 101）。', 48],
+  ];
+  for (const [t, dy] of body) { y += dy; g.fillText(t, x0 + 70, y); }
+  g.textAlign = 'right';
+  y += 100; g.fillText('管理委員會　敬啟', x0 + pw - 70, y);
+  y += 48; g.fillText('115年11月25日', x0 + pw - 70, y);
+  g.restore();
+  const lg = g.createRadialGradient(W * 0.35, H * 0.3, 40, W * 0.5, H * 0.5, W * 0.8);
+  lg.addColorStop(0, 'rgba(255,255,255,.07)'); lg.addColorStop(1, 'rgba(0,0,0,.18)');
+  g.fillStyle = lg; g.fillRect(0, 0, W, H);
+  return c;
+}
+function canvasBlob(c) {
+  const u = c.toDataURL('image/png');
+  const bin = atob(u.slice(u.indexOf(',') + 1));
+  const a = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  return new Blob([a], { type: 'image/png' });
+}
+(function addSample() {
+  const it = newItem(canvasBlob(drawSample()), '社區公告.png');
+  Object.assign(it, { sample: true, status: 'example', text: SAMPLE_TEXT, w: 1040, h: 1000 });
+  state.items.push(it); state.selId = it.id;
+  if (!document.fonts) return;
+  const loaded = Promise.all([
+    document.fonts.load('700 44px "Noto Sans TC"', SAMPLE_TEXT),
+    document.fonts.load('400 27px "Noto Sans TC"', SAMPLE_TEXT),
+  ]);
+  Promise.race([loaded, new Promise((r) => setTimeout(r, 5000))]).then(() => {
+    if (!document.fonts.check('400 27px "Noto Sans TC"', '停水')) return;
+    if (!byId(it.id) || it.status !== 'example') return;
+    const old = it.url;
+    it.blob = canvasBlob(drawSample()); it.url = URL.createObjectURL(it.blob);
+    paint(); setTimeout(() => URL.revokeObjectURL(old), 1000);
+  }).catch(() => {});
+})();
+
+/* ---------- painting ---------- */
+const thumbEls = new Map();
+const sel = () => byId(state.selId);
+function paint() { paintTray(); paintStage(); paintProof(); paintBar(); }
+function paintTray() {
+  for (const [id, el] of thumbEls) if (!byId(id)) { el.remove(); thumbEls.delete(id); }
+  state.items.forEach((it, i) => {
+    let el = thumbEls.get(it.id);
+    if (!el) {
+      el = document.createElement('div'); el.className = 'thumb';
+      const pick = document.createElement('button'); pick.type = 'button'; pick.className = 'pick';
+      pick.addEventListener('click', () => { state.selId = it.id; paint(); });
+      const img = document.createElement('img'); img.alt = ''; img.decoding = 'async';
+      const dot = document.createElement('span');
+      pick.append(img, dot);
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '×';
+      x.addEventListener('click', () => removeItem(it.id));
+      el.append(pick, x); thumbEls.set(it.id, el);
+    }
+    const pick = el.firstChild, img = pick.firstChild;
+    if (img.getAttribute('src') !== it.url) img.src = it.url;
+    pick.lastChild.className = 'st ' + it.status;
+    pick.title = it.name;
+    pick.setAttribute('aria-label', `${it.name}（${STATUS[it.status]}）`);
+    pick.setAttribute('aria-current', it.id === state.selId ? 'true' : 'false');
+    el.lastChild.setAttribute('aria-label', `移除 ${it.name}`);
+    if (els.tray.children[i] !== el) els.tray.insertBefore(el, els.tray.children[i] || null);
+  });
+}
+function paintStage() {
+  const it = sel();
+  els.empty.hidden = !!it; els.sheet.hidden = !it;
+  const busy = !!state.running || state.queue.length > 0;
+  els.stop.hidden = !busy;
+  els.stop.textContent = state.queue.length ? '全部停止' : '停止';
+  if (!it) { els.meta.textContent = '尚未加入圖片'; els.run.hidden = false; els.run.disabled = true; els.run.textContent = '辨識這張'; return; }
+  if (els.img.getAttribute('src') !== it.url) els.img.src = it.url;
+  els.img.alt = it.name;
+  els.scan.hidden = it.status !== 'working';
+  const parts = [it.name];
+  if (it.w) {
+    parts.push(`${it.w}×${it.h} px`, `${(it.w * it.h / 1e6).toFixed(1)} MP`);
+    const n = it.n || layout(it.w, it.h).n;
+    if (n > 1) parts.push(`分 ${n} 塊辨識`);
+  }
+  els.meta.textContent = parts.join(' · ');
+  els.run.hidden = it.status === 'working';
+  els.run.textContent = it.status === 'done' || it.status === 'stopped' || it.status === 'error' ? '重新辨識' : it.status === 'queued' ? '排隊中…' : '辨識這張';
+  els.run.disabled = state.avail === 'off' || it.status === 'queued' || !!it.unreadable;
+}
+function setOut(text, readOnly) {
+  if (els.out.value !== text) { els.out.value = text; if (readOnly) els.out.scrollTop = els.out.scrollHeight; }
+  els.out.readOnly = readOnly;
+}
+function setNote(text, kind) { els.note.textContent = text || ''; els.note.className = 'note' + (kind ? ' ' + kind : ''); }
+function paintProof() {
+  const it = sel();
+  if (!it) {
+    els.chip.textContent = '—'; els.chip.className = 'chip';
+    setOut('', true); els.out.placeholder = '加入圖片後，辨識出的文字會出現在這裡。';
+    els.count.textContent = '0 字'; setNote('');
+    els.copy.disabled = els.dl.disabled = true; return;
+  }
+  const working = it.status === 'working';
+  els.chip.textContent = working ? (it.started ? '辨識中' + (it.part ? ' ' + it.part : '') : '讀取圖片中') : STATUS[it.status];
+  els.chip.className = 'chip ' + it.status;
+  const text = working ? it.live || '' : it.text || '';
+  setOut(text, working || it.status === 'queued');
+  els.out.placeholder = working
+    ? '正在把圖片交給 Claude……第一次使用時，會先詢問你是否允許這個頁面使用 Claude。'
+    : it.status === 'queued' ? '排隊中，前一張完成後就會開始。'
+    : '辨識出的文字會出現在這裡，也可以直接修改。';
+  const chars = [...text.replace(/\s/g, '')].length;
+  const lines = text ? text.split('\n').length : 0;
+  els.count.textContent = `${chars.toLocaleString('zh-TW')} 字 · ${lines} 行`;
+  if (it.status === 'example') setNote('這是範例圖片和辨識結果。拖放、貼上或選擇你自己的圖片，就會自動開始辨識。');
+  else if (it.status === 'error') setNote(it.error, 'err');
+  else if (it.status === 'stopped') setNote('已停止，保留了停止前讀到的部分。', 'warn');
+  else if (it.status === 'done' && !text.trim()) setNote('這張圖片裡沒有找到文字。');
+  else if (it.status === 'done' && it.truncated) setNote('內容太長，結果在中途被截斷。可以把圖片裁成幾張分開辨識。', 'warn');
+  else if (it.status === 'done' && it.n > 1) setNote(`這張大圖切成 ${it.n} 塊、以較高解析度分段辨識後合併。可以直接在上面修改文字。`);
+  else if (it.status === 'done') setNote('可以直接在上面修改文字，複製和下載都會使用修改後的內容。');
+  else setNote('');
+  els.copy.disabled = working || !text.trim();
+  els.dl.hidden = !state.downloads;
+  els.dl.disabled = working || !text.trim();
+  els.dl.textContent = (it.opts && it.opts.format === 'md') ? '下載 .md' : '下載 .txt';
+}
+function paintBar() {
+  const todo = state.items.filter((i) => ['idle', 'stopped', 'error'].includes(i.status) && !i.unreadable);
+  els.runAll.hidden = todo.length < 2;
+  els.runAll.textContent = `全部辨識（${todo.length}）`;
+  els.runAll.disabled = state.avail === 'off';
+  const done = state.items.filter((i) => i.status === 'done' && i.text.trim());
+  els.copyAll.hidden = done.length < 2;
+  els.dlAll.hidden = done.length < 2 || !state.downloads;
+}
+
+/* ---------- copy / download ---------- */
+let toastTimer = 0;
+function toast(msg) {
+  els.toast.textContent = msg; els.toast.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2600);
+}
+function copyText(text, selectOnFail) {
+  let p;
+  try { p = navigator.clipboard.writeText(text); } catch (e) { p = Promise.reject(e); }
+  p.then(() => toast('已複製到剪貼簿')).catch(() => {
+    if (selectOnFail) { els.out.focus(); els.out.select(); toast('已選取全部文字，請按 Ctrl+C 複製'); }
+    else toast('瀏覽器不允許自動複製，請改用下載');
+  });
+}
+const baseName = (n) => (n.replace(/\.[^.]+$/, '') || '辨識結果').replace(/[\\/:*?"<>|]+/g, '_');
+async function saveText(filename, text) {
+  const d = state.downloads;
+  if (!d) return;
+  try {
+    const r = await d.save({ filename, data: text });
+    if (r && r.status === 'saved') toast('已下載 ' + filename);
+  } catch (e) {
+    const c = e && e.code;
+    if (c === 'declined') return;
+    toast(c === 'rate_limited' ? '已經有一個下載視窗開著，請先處理它' : c === 'host_unavailable' ? '這個 App 無法存檔，請改用瀏覽器開啟' : '無法下載，請改用「複製」');
+  }
+}
+function allText() {
+  return state.items.filter((i) => i.status === 'done' && i.text.trim()).map((i) => `【${i.name}】\n${i.text}`).join('\n\n');
+}
+
+/* ---------- events ---------- */
+els.file.addEventListener('change', () => { addFiles(els.file.files, 'pick'); els.file.value = ''; });
+els.run.addEventListener('click', () => {
+  const it = sel(); if (!it) return;
+  enqueue([it], it.status === 'done' || it.status === 'error' || it.status === 'stopped');
+});
+els.stop.addEventListener('click', stopAll);
+els.runAll.addEventListener('click', () => {
+  enqueue(state.items.filter((i) => ['idle', 'stopped', 'error'].includes(i.status) && !i.unreadable), true);
+});
+els.out.addEventListener('input', () => {
+  const it = sel();
+  if (!it || it.status === 'working' || it.status === 'queued') return;
+  it.text = els.out.value;
+  const t = it.text;
+  els.count.textContent = `${[...t.replace(/\s/g, '')].length.toLocaleString('zh-TW')} 字 · ${t ? t.split('\n').length : 0} 行`;
+  els.copy.disabled = els.dl.disabled = !t.trim();
+  paintBar();
+});
+els.copy.addEventListener('click', () => { const it = sel(); if (it && it.text) copyText(it.text, true); });
+els.dl.addEventListener('click', () => {
+  const it = sel(); if (!it || !it.text) return;
+  saveText(baseName(it.name) + ((it.opts && it.opts.format === 'md') ? '.md' : '.txt'), it.text);
+});
+els.copyAll.addEventListener('click', () => copyText(allText(), false));
+els.dlAll.addEventListener('click', () => saveText('拾字辨識結果.txt', allText()));
+
+let dragDepth = 0;
+const hasFiles = (e) => [...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files');
+window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; els.drop.hidden = false; });
+window.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) els.drop.hidden = true; });
+window.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; els.drop.hidden = true; addFiles(e.dataTransfer.files, 'drop'); });
+window.addEventListener('paste', (e) => {
+  const items = (e.clipboardData && e.clipboardData.items) || [];
+  const files = [...items].filter((i) => i.kind === 'file' && (i.type || '').startsWith('image/')).map((i) => i.getAsFile()).filter(Boolean);
+  if (!files.length) return;
+  e.preventDefault(); addFiles(files, 'paste');
+});
+
+paint();
+})();
+</script>
+
+</body></html>
